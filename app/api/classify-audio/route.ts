@@ -102,7 +102,8 @@ export async function POST(request: NextRequest) {
     if (!fs.existsSync(outputDir)) fs.mkdirSync(outputDir, { recursive: true });
 
     // Pass the PATH to the file, not the actual audio string
-    const classification = await runPython("mediapipe_audio_classifier.py", [
+    // Uses multi-model orchestrator: YAMNet, VGGish, AST, BEATs, PANNs
+    const classification = await runPython("multi_model_classifier.py", [
       `"${tempFilePath}"`,
       `"${jobID}"`
     ]);
@@ -118,11 +119,54 @@ export async function POST(request: NextRequest) {
       `"${classificationPath}"`
     ]);
 
+    // STEP 3: Speaker Recognition (Voice Separation & Identification)
+    // Use the Demucs vocals stem if available for cleaner speaker detection,
+    // otherwise fall back to the original audio file.
+    let speakerAnalysis = null;
+    try {
+      let speakerInputPath = tempFilePath; // Default: original audio
+
+      // Try to use the Demucs vocals stem for better results
+      // Stems can be an array of clips [{label, url, time, confidence}] or a plain string URL
+      if (separation?.stems?.vocals) {
+        let vocalsRelativePath: string | null = null;
+        if (Array.isArray(separation.stems.vocals) && separation.stems.vocals.length > 0) {
+          vocalsRelativePath = separation.stems.vocals[0].url;
+        } else if (typeof separation.stems.vocals === 'string') {
+          vocalsRelativePath = separation.stems.vocals;
+        }
+        if (vocalsRelativePath) {
+          const vocalsAbsPath = path.join(process.cwd(), "public", vocalsRelativePath);
+          if (fs.existsSync(vocalsAbsPath)) {
+            speakerInputPath = vocalsAbsPath;
+            console.log(`[Forensic] Using Demucs vocals stem for speaker recognition: ${vocalsAbsPath}`);
+          }
+        }
+      }
+
+      speakerAnalysis = await runPython("speaker_recognition.py", [
+        `"${speakerInputPath}"`,
+        `"${outputDir}"`,
+        `"${jobID}"`
+      ]);
+      console.log(`[Forensic] Speaker recognition complete: ${speakerAnalysis?.speakerCount || 0} speakers found`);
+    } catch (speakerError: any) {
+      console.error("[Forensic] Speaker recognition failed (non-fatal):", speakerError.message);
+      speakerAnalysis = {
+        status: "error",
+        message: speakerError.message,
+        speakerCount: 0,
+        speakers: [],
+        segments: []
+      };
+    }
+
     return NextResponse.json({
       status: "Success",
       jobID,
       classification,
       stems: separation.stems,
+      speakerAnalysis,
       debug: separation.debug // Return debug info for inspection
     });
 

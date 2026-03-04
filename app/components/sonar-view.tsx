@@ -904,18 +904,70 @@ export default function SonarView({
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 pb-20">
               <ForensicTrack url={audioData?.url} label="Master Mix" color="#ffffff" icon={AudioWaveform} masterPlaying={isPlaying} masterTime={currentTime} stats={getStats(["Master"])} />
-              <ForensicTrack url={currentStems?.vocals} label="Vocals / Dialogue" color="#3b82f6" icon={Mic2} masterPlaying={isPlaying} masterTime={currentTime} stats={getStats(["Voice", "Speech"])} />
-              <ForensicTrack url={currentStems?.background} label="Ambient / Noise" color="#10b981" icon={Waves} masterPlaying={isPlaying} masterTime={currentTime} stats={getStats(["Music", "Background"])} />
-              <ForensicTrack url={currentStems?.vehicles} label="Vehicle / Machinery" color="#ef4444" icon={Car} masterPlaying={isPlaying} masterTime={currentTime} stats={getStats(["Vehicle", "Car", "Engine"])} />
-              <ForensicTrack url={currentStems?.footsteps} label="Footsteps / Impact" color="#8b5cf6" icon={Footprints} masterPlaying={isPlaying} masterTime={currentTime} stats={getStats(["Footstep"])} />
-              <ForensicTrack url={currentStems?.animals} label="Animal Signal" color="#f59e0b" icon={Bird} masterPlaying={isPlaying} masterTime={currentTime} stats={getStats(["Animal", "Bird", "Dog"])} />
-              <ForensicTrack url={currentStems?.wind} label="Atmospheric Wind" color="#06b6d4" icon={Wind} masterPlaying={isPlaying} masterTime={currentTime} stats={getStats(["Wind", "Thunder"])} />
 
-              {/* NEW FORENSIC CATEGORIES */}
-              <ForensicTrack url={currentStems?.gunshots} label="Gunshot / Explosion" color="#dc2626" icon={Bomb} masterPlaying={isPlaying} masterTime={currentTime} stats={getStats(["Gunshot", "Explosion"])} />
-              <ForensicTrack url={currentStems?.screams} label="Scream / Aggression" color="#be123c" icon={Megaphone} masterPlaying={isPlaying} masterTime={currentTime} stats={getStats(["Scream", "Shout"])} />
-              <ForensicTrack url={currentStems?.sirens} label="Siren / Alarm" color="#f97316" icon={AlertTriangle} masterPlaying={isPlaying} masterTime={currentTime} stats={getStats(["Siren", "Alarm"])} />
-              <ForensicTrack url={currentStems?.impact} label="Impact / Breach" color="#7c3aed" icon={Hammer} masterPlaying={isPlaying} masterTime={currentTime} stats={getStats(["Glass", "Hammer", "Slam"])} />
+              {/* Dynamic Sub-Clip Rendering: each stem can be an array of clips or a string URL */}
+              {(() => {
+                // Category config for rendering ForensicTracks
+                const STEM_CATEGORIES: { key: string; label: string; color: string; icon: any; keywords: string[] }[] = [
+                  { key: "vocals", label: "Vocals / Dialogue", color: "#3b82f6", icon: Mic2, keywords: ["Voice", "Speech"] },
+                  { key: "background", label: "Ambient / Noise", color: "#10b981", icon: Waves, keywords: ["Music", "Background"] },
+                  { key: "vehicles", label: "Vehicle / Machinery", color: "#ef4444", icon: Car, keywords: ["Vehicle", "Car", "Engine"] },
+                  { key: "footsteps", label: "Footsteps / Impact", color: "#8b5cf6", icon: Footprints, keywords: ["Footstep"] },
+                  { key: "animals", label: "Animal Signal", color: "#f59e0b", icon: Bird, keywords: ["Animal", "Bird", "Dog"] },
+                  { key: "wind", label: "Atmospheric Wind", color: "#06b6d4", icon: Wind, keywords: ["Wind", "Thunder"] },
+                  { key: "gunshots", label: "Gunshot / Explosion", color: "#dc2626", icon: Bomb, keywords: ["Gunshot", "Explosion"] },
+                  { key: "screams", label: "Scream / Aggression", color: "#be123c", icon: Megaphone, keywords: ["Scream", "Shout"] },
+                  { key: "sirens", label: "Siren / Alarm", color: "#f97316", icon: AlertTriangle, keywords: ["Siren", "Alarm"] },
+                  { key: "impact", label: "Impact / Breach", color: "#7c3aed", icon: Hammer, keywords: ["Glass", "Hammer", "Slam"] },
+                  { key: "water", label: "Water / Liquid", color: "#0ea5e9", icon: Waves, keywords: ["Water", "Rain"] },
+                  { key: "electronic", label: "Electronic Signal", color: "#8b5cf6", icon: Zap, keywords: ["Electronic", "Beep"] },
+                  { key: "tools", label: "Tools / Machinery", color: "#78716c", icon: Hammer, keywords: ["Tool", "Drill"] },
+                  { key: "domestic", label: "Domestic Sound", color: "#a3a3a3", icon: Volume2, keywords: ["Door", "Kitchen"] },
+                  { key: "crowd", label: "Crowd / Public", color: "#fbbf24", icon: Megaphone, keywords: ["Crowd", "Public"] },
+                ]
+
+                const tracks: any[] = []
+
+                STEM_CATEGORIES.forEach(({ key, label, color, icon, keywords }) => {
+                  const stemData = currentStems?.[key]
+                  if (!stemData) return
+
+                  if (Array.isArray(stemData)) {
+                    // New format: array of clip objects [{label, url, time, confidence}]
+                    stemData.forEach((clip: any, idx: number) => {
+                      const clipLabel = clip.label || `${label} ${idx + 1}`
+                      tracks.push(
+                        <ForensicTrack
+                          key={`${key}_${idx}`}
+                          url={clip.url}
+                          label={clipLabel}
+                          color={color}
+                          icon={icon}
+                          masterPlaying={isPlaying}
+                          masterTime={currentTime}
+                          stats={getStats(keywords)}
+                        />
+                      )
+                    })
+                  } else if (typeof stemData === 'string') {
+                    // Old format: single URL string
+                    tracks.push(
+                      <ForensicTrack
+                        key={key}
+                        url={stemData}
+                        label={label}
+                        color={color}
+                        icon={icon}
+                        masterPlaying={isPlaying}
+                        masterTime={currentTime}
+                        stats={getStats(keywords)}
+                      />
+                    )
+                  }
+                })
+
+                return tracks
+              })()}
             </div>
           )}
         </TabsContent>

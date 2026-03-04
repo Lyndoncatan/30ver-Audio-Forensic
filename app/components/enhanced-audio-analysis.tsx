@@ -4,7 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Progress } from "@/components/ui/progress"
-import { Download, Database, AlertCircle, CheckCircle, Brain, Cable as Cube } from "lucide-react"
+import { Download, Database, AlertCircle, CheckCircle, Brain, Cable as Cube, Volume2, Play, Pause, Users, PawPrint, Car, Zap, Music, Shield, Wrench, Waves, Radio } from "lucide-react"
 import { generatePDFReport } from "@/lib/pdf-generator"
 import { DatabaseService } from "@/lib/database"
 import { getSupabaseStatus } from "@/lib/supabase"
@@ -34,6 +34,15 @@ export default function EnhancedAudioAnalysis({ audioData, ...props }: EnhancedA
   const [rotation3D, setRotation3D] = useState({ x: 0, y: 0 })
   const [zoom3D, setZoom3D] = useState(1)
   const [autoRotate3D, setAutoRotate3D] = useState(false)
+  const [selectedModel, setSelectedModel] = useState<string>("ensemble")
+
+  // Separated Audio Playback State
+  const [playingCategory, setPlayingCategory] = useState<string | null>(null)
+  const [categoryProgress, setCategoryProgress] = useState<Record<string, number>>({})
+  const [categoryDurations, setCategoryDurations] = useState<Record<string, number>>({})
+  const categoryAudioRefs = useRef<Record<string, HTMLAudioElement>>({})
+  const categoryCanvasRefs = useRef<Record<string, HTMLCanvasElement | null>>({})
+  const categoryAnimFrames = useRef<Record<string, number>>({})
 
   // 2D Spectrum State
   const [zoom2D, setZoom2D] = useState(1)
@@ -905,6 +914,144 @@ export default function EnhancedAudioAnalysis({ audioData, ...props }: EnhancedA
         </Card>
       )}
 
+      {/* Multi-Model Comparison Section */}
+      {results?.classification?.multiModel && results.classification.models && (
+        <Card className="mb-6 border-purple-200">
+          <CardHeader>
+            <CardTitle className="text-lg flex items-center">
+              <Brain className="w-5 h-5 mr-2 text-purple-600" />
+              Multi-Model Analysis
+              <Badge variant="outline" className="ml-3 bg-purple-50 text-purple-700 border-purple-200">
+                {results.classification.modelsSucceeded || 0}/{Object.keys(results.classification.models).length} Models
+              </Badge>
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            {/* Ensemble Consensus */}
+            {results.classification.ensemble?.topCategory && (
+              <div className="mb-6 p-4 bg-gradient-to-r from-purple-50 to-blue-50 rounded-xl border border-purple-100">
+                <h4 className="font-bold text-purple-800 mb-2 text-sm uppercase tracking-wide">Ensemble Consensus</h4>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="text-2xl font-black text-purple-900">{results.classification.ensemble.topCategory.type}</div>
+                    <div className="text-sm text-purple-600 mt-1">
+                      Agreed by {results.classification.ensemble.topCategory.modelAgreement} models
+                      ({(results.classification.ensemble.topCategory.agreementRatio * 100).toFixed(0)}% agreement)
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-3xl font-black text-purple-700">
+                      {(results.classification.ensemble.topCategory.confidence * 100).toFixed(1)}%
+                    </div>
+                    <div className="text-xs text-purple-500">Avg Confidence</div>
+                  </div>
+                </div>
+                {/* Top ensemble categories */}
+                <div className="mt-4 space-y-2">
+                  {results.classification.ensemble.categories?.slice(0, 5).map((cat: any, idx: number) => (
+                    <div key={idx} className="flex items-center justify-between text-sm">
+                      <div className="flex items-center gap-2">
+                        <span className="w-5 text-center text-purple-400 font-mono">{idx + 1}</span>
+                        <span className="font-medium text-purple-800">{cat.type}</span>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <Progress value={cat.confidence * 100} className="w-24 h-2" />
+                        <span className="font-mono text-xs w-12 text-right">{(cat.confidence * 100).toFixed(1)}%</span>
+                        <Badge variant="outline" className="text-[10px] px-1.5 py-0">
+                          {cat.modelAgreement} model{cat.modelAgreement > 1 ? 's' : ''}
+                        </Badge>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Model Tabs */}
+            <div className="flex flex-wrap gap-2 mb-4">
+              <Button
+                size="sm"
+                variant={selectedModel === "ensemble" ? "default" : "outline"}
+                onClick={() => setSelectedModel("ensemble")}
+                className={selectedModel === "ensemble" ? "bg-purple-600 hover:bg-purple-700" : ""}
+              >
+                Ensemble
+              </Button>
+              {Object.entries(results.classification.models).map(([key, model]: [string, any]) => (
+                <Button
+                  key={key}
+                  size="sm"
+                  variant={selectedModel === key ? "default" : "outline"}
+                  onClick={() => setSelectedModel(key)}
+                  className={`${selectedModel === key ? "bg-blue-600 hover:bg-blue-700" : ""}`}
+                >
+                  <span className={`w-2 h-2 rounded-full mr-2 ${model.status === 'success' ? 'bg-green-400' : 'bg-red-400'}`} />
+                  {model.model || key.toUpperCase()}
+                  {model.processingTime && (
+                    <span className="ml-1 text-[10px] opacity-70">({model.processingTime}s)</span>
+                  )}
+                </Button>
+              ))}
+            </div>
+
+            {/* Per-model Results */}
+            {selectedModel !== "ensemble" && results.classification.models[selectedModel] && (() => {
+              const modelData = results.classification.models[selectedModel]
+              if (modelData.status !== 'success') {
+                return (
+                  <div className="p-4 bg-red-50 rounded-lg border border-red-200">
+                    <div className="font-semibold text-red-800">{modelData.model || selectedModel} — Error</div>
+                    <div className="text-sm text-red-600 mt-1">{modelData.message || 'Model failed to classify'}</div>
+                    {modelData.processingTime && <div className="text-xs text-red-400 mt-1">Attempted in {modelData.processingTime}s</div>}
+                  </div>
+                )
+              }
+              return (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between mb-3">
+                    <h4 className="font-semibold text-sm">{modelData.model || selectedModel} — {modelData.detectedSounds} events detected</h4>
+                    {modelData.processingTime && (
+                      <Badge variant="outline" className="text-xs">
+                        {modelData.processingTime}s processing
+                      </Badge>
+                    )}
+                  </div>
+                  {modelData.soundEvents?.slice(0, 10).map((evt: any, idx: number) => (
+                    <div key={idx} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg text-sm">
+                      <div className="flex items-center gap-3">
+                        <span className="font-mono text-gray-400 w-8">{evt.time}s</span>
+                        <Badge variant="outline" className="bg-blue-50 text-blue-700">{evt.type}</Badge>
+                        {evt.rawLabel && evt.rawLabel !== evt.type && (
+                          <span className="text-xs text-gray-400">({evt.rawLabel})</span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <Progress value={evt.confidence * 100} className="w-20 h-2" />
+                        <span className="font-mono text-xs w-12 text-right">{(evt.confidence * 100).toFixed(1)}%</span>
+                        <span className="text-xs text-gray-500 w-12 text-right">{evt.decibels}dB</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )
+            })()}
+
+            {/* Processing Summary */}
+            <div className="mt-4 pt-4 border-t flex items-center justify-between text-xs text-gray-500">
+              <span>Total processing: {results.classification.totalProcessingTime}s</span>
+              <div className="flex gap-3">
+                {Object.entries(results.classification.models).map(([key, model]: [string, any]) => (
+                  <span key={key} className="flex items-center gap-1">
+                    <span className={`w-1.5 h-1.5 rounded-full ${model.status === 'success' ? 'bg-green-400' : 'bg-red-400'}`} />
+                    {key}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {/* Basic Analysis Info */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
         {/* File Info */}
@@ -1034,6 +1181,380 @@ export default function EnhancedAudioAnalysis({ audioData, ...props }: EnhancedA
           </div>
         </CardContent>
       </Card>
+
+      {/* ============================================ */}
+      {/* MULTIPLE SOUNDS FROM THE AUDIO SAMPLE        */}
+      {/* ============================================ */}
+      {results?.stems && Object.keys(results.stems).length > 0 && (() => {
+        // Category groupings — maps stem keys to parent categories
+        const CATEGORY_GROUPS: Record<string, { label: string; icon: any; color: string; bgColor: string; borderColor: string; waveColor: string; stems: string[]; subLabels: Record<string, string> }> = {
+          people: {
+            label: "PEOPLE VOICE",
+            icon: Users,
+            color: "text-blue-700",
+            bgColor: "bg-blue-50",
+            borderColor: "border-blue-200",
+            waveColor: "#3b82f6",
+            stems: ["vocals", "screams", "crowd"],
+            subLabels: { vocals: "HUMAN VOICE", screams: "SCREAM / AGGRESSION", crowd: "CROWD VOICE" }
+          },
+          animals: {
+            label: "ANIMAL VOICE",
+            icon: PawPrint,
+            color: "text-green-700",
+            bgColor: "bg-green-50",
+            borderColor: "border-green-200",
+            waveColor: "#22c55e",
+            stems: ["animals"],
+            subLabels: { animals: "ANIMAL SOUNDS" }
+          },
+          vehicles: {
+            label: "VEHICLE SOUND",
+            icon: Car,
+            color: "text-orange-700",
+            bgColor: "bg-orange-50",
+            borderColor: "border-orange-200",
+            waveColor: "#f97316",
+            stems: ["vehicles"],
+            subLabels: { vehicles: "VEHICLE ENGINE / HORNS" }
+          },
+          environment: {
+            label: "ENVIRONMENTAL",
+            icon: Waves,
+            color: "text-cyan-700",
+            bgColor: "bg-cyan-50",
+            borderColor: "border-cyan-200",
+            waveColor: "#06b6d4",
+            stems: ["wind", "water"],
+            subLabels: { wind: "WIND / ATMOSPHERE", water: "WATER / LIQUID" }
+          },
+          danger: {
+            label: "IMPACT / DANGER",
+            icon: Shield,
+            color: "text-red-700",
+            bgColor: "bg-red-50",
+            borderColor: "border-red-200",
+            waveColor: "#ef4444",
+            stems: ["gunshots", "impact", "sirens"],
+            subLabels: { gunshots: "GUNSHOT / EXPLOSION", impact: "IMPACT / BREACH", sirens: "SIREN / ALARM" }
+          },
+          music: {
+            label: "BACKGROUND / MUSIC",
+            icon: Music,
+            color: "text-purple-700",
+            bgColor: "bg-purple-50",
+            borderColor: "border-purple-200",
+            waveColor: "#a855f7",
+            stems: ["background"],
+            subLabels: { background: "MUSICAL CONTENT" }
+          },
+          domestic: {
+            label: "DOMESTIC / TOOLS",
+            icon: Wrench,
+            color: "text-amber-700",
+            bgColor: "bg-amber-50",
+            borderColor: "border-amber-200",
+            waveColor: "#f59e0b",
+            stems: ["domestic", "tools"],
+            subLabels: { domestic: "DOMESTIC SOUNDS", tools: "TOOLS / MACHINERY" }
+          },
+          electronic: {
+            label: "ELECTRONIC SIGNAL",
+            icon: Radio,
+            color: "text-indigo-700",
+            bgColor: "bg-indigo-50",
+            borderColor: "border-indigo-200",
+            waveColor: "#6366f1",
+            stems: ["electronic"],
+            subLabels: { electronic: "ELECTRONIC BEEP / TONE" }
+          },
+          footsteps: {
+            label: "FOOTSTEPS",
+            icon: Users,
+            color: "text-stone-700",
+            bgColor: "bg-stone-50",
+            borderColor: "border-stone-200",
+            waveColor: "#78716c",
+            stems: ["footsteps"],
+            subLabels: { footsteps: "HUMAN FOOTSTEPS" }
+          },
+        }
+
+        // Normalize stems data: each stem value can be:
+        //   - a string URL (old format from Demucs)
+        //   - an array of clip objects [{label, url, time, confidence}] (new format)
+        type ClipInfo = { label: string; url: string; time: number; confidence: number }
+        const rawStems = results.stems as Record<string, any>
+
+        // Build a normalized map: stemKey -> ClipInfo[]
+        const normalizedStems: Record<string, ClipInfo[]> = {}
+        for (const [stemKey, value] of Object.entries(rawStems)) {
+          if (Array.isArray(value)) {
+            normalizedStems[stemKey] = value as ClipInfo[]
+          } else if (typeof value === 'string') {
+            normalizedStems[stemKey] = [{ label: stemKey.toUpperCase(), url: value, time: 0, confidence: 1.0 }]
+          }
+        }
+
+        // Filter to only categories that have at least one available stem with clips
+        const activeCategories = Object.entries(CATEGORY_GROUPS).filter(([_, group]) =>
+          group.stems.some(s => normalizedStems[s] && normalizedStems[s].length > 0)
+        )
+
+        if (activeCategories.length === 0) return null
+
+        // Format time
+        const formatTime = (secs: number) => {
+          const m = Math.floor(secs / 60)
+          const s = Math.floor(secs % 60)
+          return `${m}:${s.toString().padStart(2, '0')}`
+        }
+
+        // Draw waveform — uses a deterministic seed based on clipKey for unique shapes per clip
+        const drawWaveform = (canvas: HTMLCanvasElement, progress: number, waveColor: string, clipSeed: number) => {
+          const ctx = canvas.getContext('2d')
+          if (!ctx) return
+          const w = canvas.width
+          const h = canvas.height
+          ctx.clearRect(0, 0, w, h)
+
+          const barCount = 120
+          const barGap = 1.5
+          const barWidth = (w - barGap * barCount) / barCount
+          const progressX = progress * w
+
+          // Use a seeded random for consistent but unique waveform shape per clip
+          const pseudoRandom = (i: number) => {
+            const x = Math.sin((i + clipSeed) * 9301 + 49297) % 233280
+            return Math.abs(x / 233280)
+          }
+
+          for (let i = 0; i < barCount; i++) {
+            const x = i * (barWidth + barGap)
+            const rand = pseudoRandom(i)
+            const barH = Math.max(4, rand * (h * 0.85))
+            const y = (h - barH) / 2
+
+            if (x < progressX) {
+              ctx.fillStyle = waveColor
+            } else {
+              ctx.fillStyle = '#d1d5db'
+            }
+
+            ctx.beginPath()
+            ctx.roundRect(x, y, Math.max(1, barWidth), barH, 1)
+            ctx.fill()
+          }
+
+          // Scrubber dot
+          if (progress > 0 && progress < 1) {
+            ctx.beginPath()
+            ctx.arc(progressX, h / 2, 6, 0, Math.PI * 2)
+            ctx.fillStyle = waveColor
+            ctx.fill()
+            ctx.strokeStyle = '#ffffff'
+            ctx.lineWidth = 2
+            ctx.stroke()
+          }
+        }
+
+        // Play/Pause handler — now uses a unique clipKey per individual clip
+        const toggleClipPlayback = (clipKey: string, clipUrl: string, waveColor: string, clipSeed: number) => {
+          if (playingCategory === clipKey) {
+            // Pause
+            categoryAudioRefs.current[clipKey]?.pause()
+            setPlayingCategory(null)
+            if (categoryAnimFrames.current[clipKey]) {
+              cancelAnimationFrame(categoryAnimFrames.current[clipKey])
+            }
+            return
+          }
+
+          // Stop any other playing clip
+          if (playingCategory) {
+            categoryAudioRefs.current[playingCategory]?.pause()
+            if (categoryAnimFrames.current[playingCategory]) {
+              cancelAnimationFrame(categoryAnimFrames.current[playingCategory])
+            }
+          }
+
+          // Create or reuse audio element
+          if (!categoryAudioRefs.current[clipKey]) {
+            categoryAudioRefs.current[clipKey] = new Audio(clipUrl)
+            categoryAudioRefs.current[clipKey].addEventListener('loadedmetadata', () => {
+              setCategoryDurations(prev => ({
+                ...prev,
+                [clipKey]: categoryAudioRefs.current[clipKey]?.duration || 0
+              }))
+            })
+            categoryAudioRefs.current[clipKey].addEventListener('ended', () => {
+              setPlayingCategory(null)
+              setCategoryProgress(prev => ({ ...prev, [clipKey]: 0 }))
+            })
+          }
+
+          categoryAudioRefs.current[clipKey].play()
+          setPlayingCategory(clipKey)
+
+          // Animation loop for waveform
+          const animate = () => {
+            const audio = categoryAudioRefs.current[clipKey]
+            if (audio && !audio.paused) {
+              const prog = audio.currentTime / (audio.duration || 1)
+              setCategoryProgress(prev => ({ ...prev, [clipKey]: prog }))
+
+              const canvas = categoryCanvasRefs.current[clipKey]
+              if (canvas) {
+                drawWaveform(canvas, prog, waveColor, clipSeed)
+              }
+
+              categoryAnimFrames.current[clipKey] = requestAnimationFrame(animate)
+            }
+          }
+          categoryAnimFrames.current[clipKey] = requestAnimationFrame(animate)
+        }
+
+        // Seek handler for canvas click
+        const handleClipCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>, clipKey: string, waveColor: string, clipSeed: number) => {
+          const canvas = e.currentTarget
+          const rect = canvas.getBoundingClientRect()
+          const x = e.clientX - rect.left
+          const progress = x / rect.width
+
+          const audio = categoryAudioRefs.current[clipKey]
+          if (audio && audio.duration) {
+            audio.currentTime = progress * audio.duration
+            setCategoryProgress(prev => ({ ...prev, [clipKey]: progress }))
+            drawWaveform(canvas, progress, waveColor, clipSeed)
+          }
+        }
+
+        return (
+          <Card className="mb-6 border-2 border-slate-200 shadow-lg">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-lg flex items-center gap-2">
+                <Volume2 className="w-5 h-5 text-purple-600" />
+                MULTIPLE SOUNDS FROM THE AUDIO SAMPLE
+              </CardTitle>
+              <p className="text-sm text-gray-500 mt-1">
+                Each detected sound event is separated from the original audio and shown individually below. Click play to hear each isolated sound.
+              </p>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-6">
+                {activeCategories.map(([catKey, group]) => {
+                  const Icon = group.icon
+                  // Gather all clips from all stems in this category
+                  const allClips: { clip: ClipInfo; stemKey: string; clipIndex: number }[] = []
+                  group.stems.forEach(stemKey => {
+                    const clips = normalizedStems[stemKey]
+                    if (clips) {
+                      clips.forEach((clip, idx) => {
+                        allClips.push({ clip, stemKey, clipIndex: idx })
+                      })
+                    }
+                  })
+
+                  if (allClips.length === 0) return null
+
+                  return (
+                    <div
+                      key={catKey}
+                      className={`rounded-xl border-2 ${group.borderColor} ${group.bgColor} overflow-hidden transition-shadow hover:shadow-md`}
+                    >
+                      {/* Category Header */}
+                      <div className="px-4 pt-4 pb-2">
+                        <div className="flex items-center gap-2">
+                          <Icon className={`w-5 h-5 ${group.color}`} />
+                          <span className={`font-bold text-sm uppercase tracking-wide ${group.color}`}>
+                            ({group.label})
+                          </span>
+                          <Badge variant="outline" className={`text-xs ${group.color} border-current opacity-70`}>
+                            {allClips.length} {allClips.length === 1 ? 'sound' : 'sounds'}
+                          </Badge>
+                        </div>
+                      </div>
+
+                      {/* Individual Clip Players */}
+                      <div className="px-4 pb-4 space-y-3">
+                        {allClips.map(({ clip, stemKey, clipIndex }) => {
+                          // Unique key for this individual clip's playback state
+                          const clipKey = `${stemKey}_${clipIndex}`
+                          // Seed for unique waveform shape per clip
+                          const clipSeed = (stemKey.length * 7 + clipIndex * 31 + 42)
+                          const isPlaying = playingCategory === clipKey
+                          const progress = categoryProgress[clipKey] || 0
+                          const duration = categoryDurations[clipKey] || 0
+                          const currentTime = progress * duration
+
+                          return (
+                            <div key={clipKey} className="bg-white/60 rounded-lg p-3 border border-gray-200/50">
+                              {/* Clip Label Row */}
+                              <div className="flex items-center gap-2 mb-2 ml-1">
+                                <span className={`text-xs font-bold uppercase tracking-wider ${group.color}`}>
+                                  {clip.label}
+                                </span>
+                                {clip.confidence && clip.confidence < 1 && (
+                                  <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-white/80 text-gray-500 border-gray-300">
+                                    {(clip.confidence * 100).toFixed(0)}%
+                                  </Badge>
+                                )}
+                                {clip.time > 0 && (
+                                  <span className="text-[10px] text-gray-400 font-mono">
+                                    @{clip.time.toFixed(1)}s
+                                  </span>
+                                )}
+                              </div>
+
+                              {/* Waveform Player */}
+                              <div className="flex items-center gap-3">
+                                {/* Play/Pause Button */}
+                                <button
+                                  onClick={() => toggleClipPlayback(clipKey, clip.url, group.waveColor, clipSeed)}
+                                  className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-all shadow-sm ${isPlaying
+                                    ? 'bg-gray-700 text-white hover:bg-gray-800'
+                                    : 'bg-gray-300 text-gray-700 hover:bg-gray-400'
+                                    }`}
+                                >
+                                  {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 ml-0.5" />}
+                                </button>
+
+                                {/* Current Time */}
+                                <span className="text-xs font-mono text-gray-500 w-10 text-right shrink-0">
+                                  {formatTime(currentTime)}
+                                </span>
+
+                                {/* Waveform Canvas */}
+                                <canvas
+                                  ref={(el) => {
+                                    categoryCanvasRefs.current[clipKey] = el
+                                    if (el) {
+                                      setTimeout(() => drawWaveform(el, progress, group.waveColor, clipSeed), 50)
+                                    }
+                                  }}
+                                  width={600}
+                                  height={50}
+                                  className="flex-1 h-[50px] cursor-pointer rounded"
+                                  onClick={(e) => handleClipCanvasClick(e, clipKey, group.waveColor, clipSeed)}
+                                />
+
+                                {/* Duration */}
+                                <span className="text-xs font-mono text-gray-500 w-10 shrink-0">
+                                  {formatTime(duration)}
+                                </span>
+                              </div>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </CardContent>
+          </Card>
+        )
+      })()}
 
       {/* 3D Frequency Spectrum Analysis */}
       <Card className="mb-6">
